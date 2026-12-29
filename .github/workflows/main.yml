@@ -26,37 +26,40 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Align JVM target to 17 in build.gradle.kts
+      - name: Force JVM 17 for Java and Kotlin
         run: |
           APP_KTS="extracted/ZeroNexusESP/app/build.gradle.kts"
-          if [ -f "$APP_KTS" ]; then
-            python3 - << 'EOF'
-          import re
+          echo "--- Antes ---"
+          cat "$APP_KTS"
 
+          python3 - << 'EOF'
           path = "extracted/ZeroNexusESP/app/build.gradle.kts"
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
 
-          content = re.sub(
-              r"sourceCompatibility\s*=\s*JavaVersion\.VERSION_\w+",
-              "sourceCompatibility = JavaVersion.VERSION_17",
-              content,
-          )
-          content = re.sub(
-              r"targetCompatibility\s*=\s*JavaVersion\.VERSION_\w+",
-              "targetCompatibility = JavaVersion.VERSION_17",
-              content,
-          )
-          content = re.sub(
-              r'jvmTarget\s*=\s*"[^"]+"',
-              'jvmTarget = "17"',
-              content,
-          )
+          if "JvmTarget" not in content:
+              content = "import org.jetbrains.kotlin.gradle.dsl.JvmTarget\n\n" + content
 
+          extra = """
+
+          tasks.withType<JavaCompile>().configureEach {
+              sourceCompatibility = JavaVersion.VERSION_17.toString()
+              targetCompatibility = JavaVersion.VERSION_17.toString()
+              options.release.set(17)
+          }
+
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+          }
+          """
+
+          content = content + extra
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
           EOF
-          fi
+
+          echo "--- Depois ---"
+          cat "$APP_KTS"
 
       - name: Build Debug APK
         run: gradle -p extracted/ZeroNexusESP --no-daemon assembleDebug
