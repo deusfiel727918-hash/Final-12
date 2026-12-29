@@ -26,26 +26,46 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Force JVM 17 for Java and Kotlin
+      - name: Prepare Android project and JVM 17
         run: |
-          APP_KTS="extracted/ZeroNexusESP/app/build.gradle.kts"
-          echo "--- Antes ---"
-          cat "$APP_KTS"
+          if [ -n "$ANDROID_SDK_ROOT" ]; then
+            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
 
+          APP_KTS="extracted/ZeroNexusESP/app/build.gradle.kts"
           python3 - << 'EOF'
+          import re
+
           path = "extracted/ZeroNexusESP/app/build.gradle.kts"
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
 
+          content = re.sub(
+              r"sourceCompatibility\s*=\s*JavaVersion\.VERSION_\w+",
+              "sourceCompatibility = JavaVersion.VERSION_17",
+              content,
+          )
+          content = re.sub(
+              r"targetCompatibility\s*=\s*JavaVersion\.VERSION_\w+",
+              "targetCompatibility = JavaVersion.VERSION_17",
+              content,
+          )
+          content = re.sub(
+              r'jvmTarget\s*=\s*"[^"]+"',
+              'jvmTarget = "17"',
+              content,
+          )
+
           if "JvmTarget" not in content:
               content = "import org.jetbrains.kotlin.gradle.dsl.JvmTarget\n\n" + content
 
-          extra = """
+          block = """
 
-          tasks.withType<JavaCompile>().configureEach {
-              sourceCompatibility = JavaVersion.VERSION_17.toString()
-              targetCompatibility = JavaVersion.VERSION_17.toString()
-              options.release.set(17)
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
           }
 
           tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
@@ -53,13 +73,10 @@ jobs:
           }
           """
 
-          content = content + extra
+          content = content + block
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
           EOF
-
-          echo "--- Depois ---"
-          cat "$APP_KTS"
 
       - name: Build Debug APK
         run: gradle -p extracted/ZeroNexusESP --no-daemon assembleDebug
